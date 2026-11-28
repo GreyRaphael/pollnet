@@ -242,6 +242,37 @@ bool test_udp_struct_helpers() {
     return true;
 }
 
+bool test_udp_rx_timestamp() {
+    pollnet::UdpSocket<1500> rx;
+    CHECK(rx.open({.bind_ip = "127.0.0.1", .bind_port = 0, .enable_rx_timestamp = true}));
+
+    pollnet::UdpSocket<1500> tx;
+    CHECK(tx.open({.bind_ip = "127.0.0.1",
+                   .bind_port = 0,
+                   .dest_ip = "127.0.0.1",
+                   .dest_port = rx.localPort()}));
+
+    const std::string payload = "ts-check";
+    CHECK(tx.send(payload.data(), payload.size()));
+
+    std::string got;
+    pollnet::Endpoint peer_seen;
+    int64_t rx_ts_ns = 0;
+    CHECK(poll_until([&]() {
+        return rx.recvWithTimestamp(
+            [&](std::span<const uint8_t> data, const pollnet::Endpoint& peer, int64_t ts_ns) {
+                got.assign(reinterpret_cast<const char*>(data.data()), data.size());
+                peer_seen = peer;
+                rx_ts_ns = ts_ns;
+            });
+    }));
+    CHECK(got == payload);
+    CHECK(peer_seen.port() == tx.localPort());
+    CHECK(rx_ts_ns > 0);
+
+    return true;
+}
+
 }  // namespace
 
 int main() {
@@ -251,6 +282,7 @@ int main() {
         {"pin_thread_and_low_latency_presets", test_pin_thread_and_low_latency_presets},
         {"udp_loopback_and_batch", test_udp_loopback_and_batch},
         {"udp_struct_helpers", test_udp_struct_helpers},
+        {"udp_rx_timestamp", test_udp_rx_timestamp},
     };
     return pollnet_test::run_test_suite("test_udp", cases);
 }

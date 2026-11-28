@@ -1333,6 +1333,16 @@ class SocketUdpSocket {
         detail::apply_socket_tuning(fd_, false, opts.recv_buf_bytes, opts.send_buf_bytes,
                                     opts.busy_poll_us, false);
 
+#if defined(__linux__) && defined(SO_TIMESTAMPNS)
+        if (opts.enable_rx_timestamp) {
+            int ts_en = 1;
+            if (::setsockopt(fd_, SOL_SOCKET, SO_TIMESTAMPNS, &ts_en, sizeof(ts_en)) < 0) {
+                close("setsockopt SO_TIMESTAMPNS failed", true);
+                return false;
+            }
+        }
+#endif
+
         if (!has_dest || has_mcast) {
             int optval = 1;
             if (::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR,
@@ -1487,6 +1497,60 @@ class SocketUdpSocket {
     template <size_t MaxBatch = 16, UdpPacketHandler Handler>
     [[nodiscard]] size_t recvFromBatch(Handler handler) {
         return recvBatchImpl<MaxBatch, true>(handler);
+    }
+
+    // 读取单个 UDP 数据报并附带内核收包时间戳（Linux 启用 enable_rx_timestamp 时取 SCM_TIMESTAMPNS 纳秒，否则回退 now_ns()）
+    template <UdpTimestampHandler Handler>
+    [[nodiscard]] bool recvWithTimestamp(Handler handler) {
+        if (fd_ == detail::INVALID_SOCKET_FD) return false;
+#ifdef __linux__
+        Endpoint peer_ep;
+        struct iovec iov{};
+        iov.iov_base = buf_;
+        iov.iov_len = RecvBufSize;
+
+        alignas(struct cmsghdr) uint8_t cbuf[CMSG_SPACE(sizeof(struct timespec))]{};
+        struct msghdr msg{};
+        msg.msg_name = &peer_ep.raw;
+        msg.msg_namelen = sizeof(peer_ep.raw);
+        msg.msg_iov = &iov;
+        msg.msg_iovlen = 1;
+        msg.msg_control = cbuf;
+        msg.msg_controllen = sizeof(cbuf);
+
+        ssize_t n = 0;
+        do {
+            n = ::recvmsg(fd_, &msg, MSG_DONTWAIT);
+        } while (n < 0 && detail::is_eintr(detail::get_last_error()));
+
+        if (n <= 0) return false;
+
+        int64_t rx_ts_ns = 0;
+        bool has_ts = false;
+#ifdef SCM_TIMESTAMPNS
+        for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&msg); cmsg != nullptr;
+             cmsg = CMSG_NXTHDR(&msg, cmsg)) {
+            if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_TIMESTAMPNS &&
+                cmsg->cmsg_len >= CMSG_LEN(sizeof(struct timespec))) {
+                struct timespec ts{};
+                std::memcpy(&ts, CMSG_DATA(cmsg), sizeof(ts));
+                rx_ts_ns = static_cast<int64_t>(ts.tv_sec) * 1'000'000'000LL +
+                           static_cast<int64_t>(ts.tv_nsec);
+                has_ts = true;
+                break;
+            }
+        }
+#endif
+        if (!has_ts) {
+            rx_ts_ns = now_ns();
+        }
+        handler(std::span<const uint8_t>{buf_, static_cast<size_t>(n)}, peer_ep, rx_ts_ns);
+        return true;
+#else
+        return recvFrom([&](std::span<const uint8_t> data, const Endpoint& peer) {
+            handler(data, peer, now_ns());
+        });
+#endif
     }
 
     template <TriviallyCopyablePart T>

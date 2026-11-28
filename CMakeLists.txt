@@ -39,6 +39,8 @@ if(POLLNET_BUILD_TESTS)
   add_test(NAME pollnet_udp_tests COMMAND test_udp)
   pollnet_add_executable(test_framer tests/test_framer.cpp)
   add_test(NAME pollnet_framer_tests COMMAND test_framer)
+  pollnet_add_executable(test_hft tests/test_hft.cpp)
+  add_test(NAME pollnet_hft_tests COMMAND test_hft)
 endif()
 
 if(POLLNET_BUILD_EXAMPLES)

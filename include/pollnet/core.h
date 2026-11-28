@@ -344,6 +344,7 @@ struct UdpOptions {
     int busy_poll_us = 0;
     int recv_buf_bytes = 0;
     int send_buf_bytes = 0;
+    bool enable_rx_timestamp = false;
 
     [[nodiscard]] static constexpr UdpOptions lowLatencyRecv(
         std::string_view bind_addr, uint16_t port, std::string_view mcast_group = {},
@@ -421,6 +422,9 @@ concept UdpDataHandler = std::invocable<H&, std::span<const uint8_t>>;
 
 template <typename H>
 concept UdpPacketHandler = std::invocable<H&, std::span<const uint8_t>, const Endpoint&>;
+
+template <typename H>
+concept UdpTimestampHandler = std::invocable<H&, std::span<const uint8_t>, const Endpoint&, int64_t>;
 
 namespace detail {
 

@@ -3,6 +3,7 @@
 
 #include "pollnet/backend.h"
 #include "pollnet/eventloop.h"
+#include "pollnet/hft.h"
 #include "pollnet/socket.h"
 
 namespace {
@@ -34,10 +35,19 @@ bool odr_helper_smoke() {
     pollnet::BasicTcpServer<pollnet::EventLoopBackend> bs2;
     pollnet::BasicTcpClient<pollnet::BusyPollBackend> bc1;
     pollnet::UdpSocket<1500> udp;
+    pollnet::TscClock tsc;
+    pollnet::FeedArbiter<> arb{1};
+    pollnet::HeartbeatTracker hb;
 
     OdrHandler h;
     OdrFramingHandler fh;
     auto framed = pollnet::makeFixedFrameHandler<OdrTick>(fh);
+    auto pg = pollnet::makePollGroup(pollnet::SteadyClock{}, pollnet::bindChannel(bs1, framed),
+                                     pollnet::bindChannel(bc1, h));
+    (void)pg.pollOnce();
+    (void)tsc.nowNs();
+    (void)arb.onPacket(0, 1);
+    (void)hb.step(0);
     client.poll(h);
     server.poll(framed);
     ev_server.poll(h, 0);
