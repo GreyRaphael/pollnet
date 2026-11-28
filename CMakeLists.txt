@@ -41,6 +41,8 @@ if(POLLNET_BUILD_TESTS)
   add_test(NAME pollnet_framer_tests COMMAND test_framer)
   pollnet_add_executable(test_hft tests/test_hft.cpp)
   add_test(NAME pollnet_hft_tests COMMAND test_hft)
+  pollnet_add_executable(test_memory tests/test_memory.cpp)
+  add_test(NAME pollnet_memory_tests COMMAND test_memory)
 endif()
 
 if(POLLNET_BUILD_EXAMPLES)

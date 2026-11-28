@@ -4,6 +4,7 @@
 #include "pollnet/backend.h"
 #include "pollnet/eventloop.h"
 #include "pollnet/hft.h"
+#include "pollnet/memory.h"
 #include "pollnet/socket.h"
 
 namespace {
@@ -18,7 +19,7 @@ struct OdrHandler {
 };
 
 struct OdrFramingHandler {
-    void onMessage(pollnet::TcpConnection<>&, const OdrTick&) {}
+    void onMessage(auto&, const OdrTick&) {}
 };
 
 }  // namespace
@@ -33,7 +34,10 @@ bool odr_helper_smoke() {
     pollnet::EventLoopTcpServer<pollnet::EmptyUserData, 4096, 4, 1024> ev_server;
     pollnet::BasicTcpServer<pollnet::BusyPollBackend> bs1;
     pollnet::BasicTcpServer<pollnet::EventLoopBackend> bs2;
+    pollnet::BasicTcpServer<pollnet::MemoryBackend> bs_mem;
     pollnet::BasicTcpClient<pollnet::BusyPollBackend> bc1;
+    pollnet::BasicTcpClient<pollnet::MemoryBackend> bc_mem;
+    pollnet::MemoryConnection<> mem_conn;
     pollnet::UdpSocket<1500> udp;
     pollnet::TscClock tsc;
     pollnet::FeedArbiter<> arb{1};
@@ -53,7 +57,11 @@ bool odr_helper_smoke() {
     ev_server.poll(h, 0);
     bs1.poll(framed);
     bs2.pollWait(h, 0);
+    bs_mem.poll(framed);
     bc1.poll(h);
+    bc_mem.poll(h);
+    mem_conn.open();
+    mem_conn.poll(h);
     (void)udp.isClosed();
-    return client.freeSendBytes() == 0;
+    return client.freeSendBytes() == 0 && mem_conn.outgoingBytes() == 0;
 }
