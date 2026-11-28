@@ -9,6 +9,7 @@
 #include <thread>
 #include <vector>
 
+#include "pollnet/backend.h"
 #include "pollnet/eventloop.h"
 #include "pollnet/socket.h"
 #include "test_common.h"
@@ -1057,6 +1058,76 @@ bool test_static_send_buffer_backpressure() {
     return true;
 }
 
+bool test_backend_policy_facade() {
+    static_assert(pollnet::TcpServerBackend<pollnet::SocketTcpServer<>>);
+    static_assert(pollnet::TcpServerBackend<pollnet::EventLoopTcpServer<>>);
+    static_assert(pollnet::TcpClientBackend<pollnet::SocketTcpClient<>>);
+    static_assert(pollnet::TcpConnectionLike<pollnet::BasicTcpClient<>>);
+    static_assert(!std::is_copy_constructible_v<pollnet::BasicTcpServer<>>);
+    static_assert(!std::is_move_constructible_v<pollnet::BasicTcpServer<>>);
+    static_assert(!std::is_copy_constructible_v<pollnet::BasicTcpClient<>>);
+    static_assert(!std::is_move_constructible_v<pollnet::BasicTcpClient<>>);
+
+    // 验证同一份策略模板逻辑可一行切换 BusyPollBackend 与 EventLoopBackend
+    auto run_with_backend = []<typename Backend>() -> bool {
+        using Server = pollnet::BasicTcpServer<Backend, pollnet::EmptyUserData, 1024, 4, 4096>;
+        using Client = pollnet::BasicTcpClient<Backend, pollnet::EmptyUserData, 1024, 4096>;
+
+        Server server;
+        CHECK(server.listen(pollnet::TcpServerOptions::lowLatency("127.0.0.1", 0)));
+        Client client;
+        CHECK(client.connect(pollnet::TcpClientOptions::lowLatency("127.0.0.1", server.localPort())));
+
+        struct EchoInner {
+            int connected = 0;
+            int disconnected = 0;
+            void onConnect(typename Server::Conn&) { ++connected; }
+            void onDisconnect(typename Server::Conn&) { ++disconnected; }
+            void onMessage(typename Server::Conn& c, std::span<const uint8_t> frame) {
+                (void)c.sendParts(frame, std::string_view{"\n"});
+            }
+        } srv_inner;
+
+        struct CliInner {
+            int connected = 0;
+            std::string reply;
+            void onConnect(typename Client::Conn&) { ++connected; }
+            void onMessage(typename Client::Conn&, std::span<const uint8_t> frame) {
+                reply.assign(reinterpret_cast<const char*>(frame.data()), frame.size());
+            }
+        } cli_inner;
+
+        auto srv_h = pollnet::makeDelimiterHandler('\n', srv_inner);
+        auto cli_h = pollnet::makeDelimiterHandler('\n', cli_inner);
+
+        CHECK(poll_until([&]() {
+            server.poll(srv_h);
+            client.poll(cli_h);
+            return srv_inner.connected == 1 && cli_inner.connected == 1;
+        }));
+        CHECK(server.connCount() == 1);
+
+        CHECK(client.sendParts(std::string_view{"backend-ok\n"}));
+        CHECK(poll_until([&]() {
+            server.pollWait(srv_h, 1, pollnet::now_ns());
+            client.poll(cli_h, pollnet::now_ns());
+            return cli_inner.reply == "backend-ok";
+        }));
+
+        client.close("done");
+        CHECK(poll_until([&]() {
+            server.pollWait(srv_h, 1);
+            return srv_inner.disconnected == 1;
+        }));
+        CHECK(server.connCount() == 0);
+        return true;
+    };
+
+    CHECK(run_with_backend.template operator()<pollnet::BusyPollBackend>());
+    CHECK(run_with_backend.template operator()<pollnet::EventLoopBackend>());
+    return true;
+}
+
 bool test_odr_multi_tu_link() {
     CHECK(odr_helper_smoke());
     return true;
@@ -1076,6 +1147,7 @@ int main() {
         {"tcp_max_conns_and_slot_reuse", test_tcp_max_conns_and_slot_reuse},
         {"eventloop_backend", test_eventloop_backend},
         {"static_send_buffer_backpressure", test_static_send_buffer_backpressure},
+        {"backend_policy_facade", test_backend_policy_facade},
         {"odr_multi_tu_link", test_odr_multi_tu_link},
     };
     return pollnet_test::run_test_suite("test_tcp", cases);

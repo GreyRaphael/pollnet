@@ -1,6 +1,7 @@
 #include <cstdint>
 #include <span>
 
+#include "pollnet/backend.h"
 #include "pollnet/eventloop.h"
 #include "pollnet/socket.h"
 
@@ -29,6 +30,9 @@ bool odr_helper_smoke() {
     pollnet::TcpClient<> client;
     pollnet::TcpServer<pollnet::EmptyUserData, 4096, 4> server;
     pollnet::EventLoopTcpServer<pollnet::EmptyUserData, 4096, 4, 1024> ev_server;
+    pollnet::BasicTcpServer<pollnet::BusyPollBackend> bs1;
+    pollnet::BasicTcpServer<pollnet::EventLoopBackend> bs2;
+    pollnet::BasicTcpClient<pollnet::BusyPollBackend> bc1;
     pollnet::UdpSocket<1500> udp;
 
     OdrHandler h;
@@ -37,6 +41,9 @@ bool odr_helper_smoke() {
     client.poll(h);
     server.poll(framed);
     ev_server.poll(h, 0);
+    bs1.poll(framed);
+    bs2.pollWait(h, 0);
+    bc1.poll(h);
     (void)udp.isClosed();
     return client.freeSendBytes() == 0;
 }
