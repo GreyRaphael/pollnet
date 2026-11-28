@@ -4,14 +4,33 @@
 
 ## 特性
 
-- **精简三层模块化设计（Linux + Windows 全平台一致）**：
-  - [core.h](include/pollnet/core.h)：后端无关核心（`Endpoint`、`pinThread`、`ByteRange`/`IoSlice`、`SendPart`、`Options` 及 `lowLatency*` 预设、`Concepts`、零开销 `FixedFrameHandler`/`LengthPrefixedHandler`/`DelimiterFrameHandler` 拆帧器）。
-  - [socket.h](include/pollnet/socket.h)：标准轮询后端（`TcpClient` / `TcpServer` / 统一 `UdpSocket`；支持可选零开销/静态环形发送缓冲 `SendBufSize`、可变参聚集写 `sendParts`、`accept` 节流、Linux `sendmmsg`/`recvmmsg` UDP 批量收发与 `sendStruct`/`recvStruct`）。
+- **六层模块化 Header-Only 设计（Linux + Windows 全平台一致，支持 `-fno-exceptions`）**：
+  - [core.h](include/pollnet/core.h)：后端无关核心（`Endpoint`、`pinThread`、`ByteRange`/`IoSlice`、`SendPart`、`TcpServerOptions`/`TcpClientOptions`/`UdpOptions` 及 `lowLatency` 预设、`Concepts`、零开销 `FixedFrameHandler`/`LengthPrefixedHandler`/`DelimiterFrameHandler` 拆帧器）。
+  - [socket.h](include/pollnet/socket.h)：标准忙轮询后端（`TcpClient` / `TcpServer` / `UdpSocket`；支持可选静态环形发送缓冲 `SendBufSize`、可变参聚集写 `sendParts`、`accept` 节流、Linux `sendmmsg`/`recvmmsg` UDP 批量收发、`sendStruct`/`recvStruct` 及 `SO_TIMESTAMPNS` 内核级收包打点 `recvWithTimestamp`）。
   - [eventloop.h](include/pollnet/eventloop.h)：跨平台事件循环后端 `EventLoopTcpServer`（Linux `epoll` / Windows `WSAPoll` / 通用 POSIX `poll`），支持多连接 $O(\text{active})$ 派发与可选 `SendBufSize` 可写事件续发。
-- **现代 C++20 API**：指定初始化器 `Options` 结构体与 `lowLatency` 预设、`std::chrono::milliseconds` 亚秒级超时、`std::span`/`ByteRange` 零拷贝视图与编译期 `if constexpr` 可选回调（仅 `onData` 必选）。
-- **零堆分配与资源安全**：连接池、接收缓冲区及可选发送缓冲区全部静态预分配，所有 Socket 类遵循 Rule of Five 禁止误拷贝/移动。
+  - [backend.h](include/pollnet/backend.h)：策略化外观层 `BasicTcpServer<Backend, ...>` / `BasicTcpClient<Backend, ...>`，支持通过模板参数在 `BusyPollBackend`、`EventLoopBackend` 与 `MemoryBackend` 间一行切换。
+  - [hft.h](include/pollnet/hft.h)：高频交易扩展组件（`ClockSource`/`SteadyClock`/`TscClock` 用户态时钟、`PollGroup` 编译期折叠单时钟多通道轮询器、`FeedArbiter` A/B 双路行情仲裁器、`HeartbeatTracker` 连接级心跳状态机）。
+  - [memory.h](include/pollnet/memory.h)：纯内存确定性回放后端（`MemoryConnection` / `MemoryTcpServer` / `MemoryTcpClient` / `MemoryBackend`），零 Socket/零系统调用注入历史字节流与虚拟时间推进。
+- **现代 C++20 编译期零开销抽象**：基于 `concepts` 约束静态多态、`<ranges>`/`<span>` 零拷贝视图、`if constexpr` 按需派发可选回调、编译期 `std::apply` 折叠展开通道步进。
+- **零堆分配与确定性行为**：连接池、接收缓冲、可选发送缓冲与状态机均静态预分配，满足低延迟交易核心线程不抖动、不动态分配内存的严苛要求。
+
+## 功能模块与适用业务场景
+
+| 模块 / 组件 | 核心能力 | 典型适用业务场景 |
+| :--- | :--- | :--- |
+| **`TcpServer` / `TcpClient`** (`socket.h`) | 极短非阻塞忙轮询路径 + `lowLatency` 预设 | 高频做市商、策略主执行线程、少量关键网关长连接（追求极端 P99/P999 尾延迟） |
+| **`EventLoopTcpServer`** (`eventloop.h`) | `epoll` / `WSAPoll` 事件驱动，$O(\text{active})$ 派发 | 数十至数百路客户端网关、行情转发代理、低频配置/监控服务（兼顾延迟与 CPU 占用） |
+| **`BasicTcpServer<Backend>` / `BasicTcpClient<Backend>`** (`backend.h`) | 一行模板参数切换后端策略 | **同一份业务策略代码**同时覆盖：实盘跑 `BusyPollBackend`、网关服务跑 `EventLoopBackend`、回测/CI 跑 `MemoryBackend` |
+| **静态 `SendBufSize` + `sendParts`** (`socket.h` / `core.h`) | 遇 `EAGAIN` 自动入静态环并在 `poll` 中续发 | 行情爆发期防写满断线、零临时缓冲拼装协议包头+包体，且全程零 `malloc`/`new` |
+| **三大编译期拆帧器** (`core.h`) | 零虚函数/零分配自动处理粘包与半包 | `FixedFrameHandler`：二进制固定结构行情/内部指令；<br>`LengthPrefixedHandler`：变长二进制金融网关协议；<br>`DelimiterFrameHandler`：FIX 变体、命令行/JSONL 行协议 |
+| **`TscClock` + `PollGroup`** (`hft.h`) | 单轮循环仅读一次用户态 RDTSC 时钟，折叠驱动多通道 | 单核绑核策略主循环同时轮询 A/B 行情口 + 多条交易所报单通道，消除重复 `clock_gettime` 系统调用 |
+| **`FeedArbiter` + `SO_TIMESTAMPNS`** (`hft.h` / `socket.h`) | 按序列号瞬间判重/检测跳号 + 取内核网卡/协议栈收包时间 | 交易所 A/B 双路冗余 UDP 组播行情实时择优仲裁、监测网络丢包与精准统计机内 `wire-to-order` 延迟 |
+| **`HeartbeatTracker`** (`hft.h`) | 零堆分配 Ping 发送节拍与断线超时计数 | 交易所报单 TCP 长连接、风控/清结算通道的心跳保活与静音断线自动识别 |
+| **`MemoryBackend` / `MemoryConnection`** (`memory.h`) | 零 Socket 进程内双向直连、历史流注入、部分写与虚拟时间 | 策略逻辑离线逐笔历史字节流回放、单元测试/CI 无网络模拟 `EAGAIN` 背压与亚秒级超时触发 |
 
 ## 快速示例
+
+### 1. 基础 Echo 服务与高频零拷贝拆帧
 
 ```cpp
 #include <iostream>
@@ -37,24 +56,55 @@ int main() {
 }
 ```
 
-### 进阶：低延迟预设、拆帧器与静态发送缓冲
+### 2. 后端一行切换 + 多通道单时钟 HFT 主循环
+
+完整可运行闭环示例见 [hft_strategy_demo.cpp](examples/hft_strategy_demo.cpp)（串联 `TscClock`、`PollGroup`、双路 UDP `SO_TIMESTAMPNS` 行情 + `FeedArbiter`、`MemoryBackend` 报单网关及 `HeartbeatTracker`）：
 
 ```cpp
-// 绑定 CPU 核心，启用 64KiB 静态发送缓冲（遇 EAGAIN 自动入队并在 poll 中续发）
-pollnet::pinThread(2);
-pollnet::TcpServer<pollnet::EmptyUserData, 4096, 64, 65536> server;
-server.listen(pollnet::TcpServerOptions::lowLatency("127.0.0.1", 1234));
+#include "pollnet/hft.h"
+#include "pollnet/memory.h"
 
-struct MsgHdr { uint32_t len_be; };
-struct HftHandler {
-    void onMessage(decltype(server)::Conn& conn, const MsgHdr& hdr, std::span<const uint8_t> body) {
-        (void)conn.sendParts(hdr, body);  // 零拼包聚集写，自动兼容 ByteRange 与 POD 结构体
-    }
-} hft;
+// 运行时切换到 BusyPollBackend / EventLoopBackend / MemoryBackend 仅需修改这一行别名
+using OrderClient = pollnet::BasicTcpClient<pollnet::BusyPollBackend,
+                                            pollnet::EmptyUserData, 4096, 65536>;
 
-auto framed = pollnet::makeLengthPrefixedHandler<MsgHdr>(
-    [](const MsgHdr& h) { return ntohl(h.len_be); }, hft);
-while (true) server.poll(framed);
+pollnet::TscClock clk;
+clk.calibrate();  // 标定用户态 RDTSC 纳秒比例
+
+pollnet::FeedArbiter<uint64_t> arbiter{1};
+pollnet::UdpSocket<1500> feed_a, feed_b;
+OrderClient order_cli;
+
+auto on_feed_a = [&](std::span<const uint8_t> data, const pollnet::Endpoint&, int64_t rx_ns) {
+    // 提取行情 seq，仲裁为 Accept/Gap 时触发报单并对比 rx_ns 计算机内延迟
+};
+auto on_feed_b = [&](std::span<const uint8_t> data, const pollnet::Endpoint&, int64_t rx_ns) {
+    // B 路先到则由 B 路触发，A 路随后到达自动判定 Duplicate 并统计胜率
+};
+
+// 每轮 pollOnce 仅采样一次时钟并编译期依次步进全部通道
+auto pg = pollnet::makePollGroup(clk,
+                                 pollnet::bindChannel(feed_a, on_feed_a),
+                                 pollnet::bindChannel(feed_b, on_feed_b),
+                                 pollnet::bindChannel(order_cli, order_handler));
+// pg.run(running, /*pin_cpu=*/2);
+```
+
+### 3. 纯内存确定性回放与单元测试 (`memory.h`)
+
+```cpp
+#include "pollnet/memory.h"
+
+using MemConn = pollnet::MemoryConnection<pollnet::EmptyUserData, 4096, 1024>;
+MemConn conn;
+conn.open(/*now=*/0, pollnet::Endpoint::loopback(9000),
+          /*send_timeout=*/std::chrono::milliseconds{10},
+          /*recv_timeout=*/std::chrono::milliseconds{50});
+
+conn.feedIncoming(history_chunk_1);
+conn.poll(strategy_handler, /*now=*/1'000'000);   // 传入虚拟时间推进
+conn.setWriteLimit(64);                           // 模拟部分写与 EAGAIN 背压
+conn.poll(strategy_handler, /*now=*/60'000'000);  // 无真实 sleep 直接验证超时逻辑
 ```
 
 ## 集成到其他项目
@@ -63,7 +113,7 @@ while (true) server.poll(framed);
 
 ### 方式一：直接拷贝头文件（如放到 `third_party/pollnet/`）
 
-将 `include/pollnet/` 目录下的 `core.h`、`socket.h`、`eventloop.h` 拷贝至目标项目（例如 `third_party/pollnet/`），内部通过 `"pollnet/..."` 互相引用，因此只需将 `third_party` 加入 include 搜索路径即可：
+将 `include/pollnet/` 目录拷贝至目标项目（包含 `core.h`、`socket.h`、`eventloop.h`、`backend.h`、`hft.h`、`memory.h`），内部通过 `"pollnet/..."` 互相引用，只需将 `third_party` 加入 include 搜索路径即可：
 
 ```cmake
 add_executable(your_app src/main.cpp)
@@ -84,8 +134,10 @@ endif()
 
 ```cpp
 #include "pollnet/socket.h"     // TcpClient / TcpServer / UdpSocket
-// 或
-#include "pollnet/eventloop.h"  // EventLoopTcpServer（内部已包含 socket.h 与 core.h）
+#include "pollnet/eventloop.h"  // EventLoopTcpServer
+#include "pollnet/backend.h"    // BasicTcpServer / BasicTcpClient / 后端策略切换
+#include "pollnet/hft.h"        // TscClock / PollGroup / FeedArbiter / HeartbeatTracker
+#include "pollnet/memory.h"     // MemoryConnection / MemoryBackend（确定性回放与无 Socket 单测）
 ```
 
 ### 方式二：作为 CMake 子目录引入
@@ -108,15 +160,18 @@ target_link_libraries(your_app PRIVATE pollnet::pollnet)
 ```text
 .
 ├── include/pollnet/
-│   ├── core.h                     # 后端无关核心：Endpoint、IoSlice、Options、Concepts
-│   ├── socket.h                   # Linux + Windows 轮询后端（TCP + 统一 UdpSocket）
-│   └── eventloop.h                # 跨平台 EventLoop 后端（Linux epoll / Windows WSAPoll）
-├── examples/                      # TCP / UDP 示例程序
-├── tests/                         # 模块化单元测试 (TCP/UDP/Framer/ODR)
+│   ├── core.h                     # 后端无关核心：Endpoint、IoSlice、Options、Concepts、3 种拆帧器
+│   ├── socket.h                   # Linux + Windows 忙轮询后端（TCP + 统一 UdpSocket + SO_TIMESTAMPNS）
+│   ├── eventloop.h                # 跨平台 EventLoop 后端（Linux epoll / Windows WSAPoll）
+│   ├── backend.h                  # 后端策略外观层（BasicTcpServer/Client + BusyPoll/EventLoopBackend）
+│   ├── hft.h                      # HFT 扩展层（TscClock、PollGroup、FeedArbiter、HeartbeatTracker）
+│   └── memory.h                   # 纯内存确定性回放后端（MemoryConnection/Server/Client/Backend）
+├── examples/                      # TCP / UDP / 拆帧器 / HFT 综合闭环示例程序
+├── tests/                         # 模块化单元测试 (TCP/UDP/Framer/HFT/Memory/ODR)
 ├── benchmarks/
 │   ├── bench_common.h             # Benchmark 公共计时、绑核与统计工具
 │   └── bench.cpp                  # 性能基准程序 (CMake target: pollnet_bench)
-├── .github/workflows/ci.yml       # Linux (GCC/Clang/ASan+UBSan) & Windows CI
+├── .github/workflows/ci.yml       # Linux (GCC/Clang/ASan+UBSan/-fno-exceptions) & Windows CI
 ├── .github/workflows/release.yml
 └── CMakeLists.txt
 ```
@@ -152,3 +207,7 @@ cmake --build build-rel --target pollnet_bench -j
 - [x] Modular C++20 v2.0 API refactoring (`core.h` + `socket.h`)
 - [x] Performance benchmark (`pollnet_bench`)
 - [x] Eventloop version (`include/pollnet/eventloop.h`)
+- [x] Zero-overhead framing adapters (`FixedFrameHandler` / `LengthPrefixedHandler` / `DelimiterFrameHandler`) & `framer_demo`
+- [x] Backend policy facade (`include/pollnet/backend.h`)
+- [x] HFT utilities (`TscClock` / `PollGroup` / `FeedArbiter` / `HeartbeatTracker`) & kernel UDP `SO_TIMESTAMPNS`
+- [x] Deterministic in-memory replay backend (`include/pollnet/memory.h`) & `hft_strategy_demo`
