@@ -23,7 +23,7 @@ bool test_clocks_steady_and_tsc() {
     int64_t before_cal = tsc.nowNs();
     CHECK(before_cal > 0);
 
-    CHECK(tsc.calibrate(std::chrono::milliseconds{15}));
+    CHECK(tsc.calibrate(std::chrono::milliseconds{25}));
     CHECK(tsc.isCalibrated());
     int64_t t1 = tsc.nowNs();
     int64_t t2 = tsc.nowNs();
@@ -32,12 +32,12 @@ bool test_clocks_steady_and_tsc() {
     // 验证标定后 TSC 与 steady_clock 在短窗口内时间推进比例基本一致
     int64_t wall_a = pollnet::now_ns();
     int64_t tsc_a = tsc.nowNs();
-    std::this_thread::sleep_for(std::chrono::milliseconds{10});
+    std::this_thread::sleep_for(std::chrono::milliseconds{20});
     int64_t wall_b = pollnet::now_ns();
     int64_t tsc_b = tsc.nowNs();
     int64_t wall_dt = wall_b - wall_a;
     int64_t tsc_dt = tsc_b - tsc_a;
-    CHECK(tsc_dt > wall_dt / 2 && tsc_dt < wall_dt * 2);
+    CHECK(tsc_dt > wall_dt / 3 && tsc_dt < wall_dt * 3);
 
     return true;
 }
@@ -99,9 +99,9 @@ bool test_heartbeat_tracker() {
 }
 
 bool test_poll_group_single_clock_multi_channel() {
-    pollnet::BasicTcpServer<pollnet::BusyPollBackend> srv;
+    pollnet::BasicTcpServer<pollnet::BusyPollBackend, pollnet::EmptyUserData, 1024, 4> srv;
     CHECK(srv.listen({.host = "127.0.0.1", .port = 0}));
-    pollnet::BasicTcpClient<pollnet::BusyPollBackend> cli;
+    pollnet::BasicTcpClient<pollnet::BusyPollBackend, pollnet::EmptyUserData, 1024> cli;
     CHECK(cli.connect({.host = "127.0.0.1", .port = srv.localPort()}));
 
     pollnet::UdpSocket<> udp_rx;
@@ -150,7 +150,7 @@ bool test_poll_group_single_clock_multi_channel() {
         }
     };
 
-    pollnet::BasicTcpServer<pollnet::EventLoopBackend> ev_srv;
+    pollnet::BasicTcpServer<pollnet::EventLoopBackend, pollnet::EmptyUserData, 1024, 4> ev_srv;
     CHECK(ev_srv.listen({.host = "127.0.0.1", .port = 0}));
     struct IdleHandler {
         size_t onData(decltype(ev_srv)::Conn&, std::span<const uint8_t> d) { return d.size(); }

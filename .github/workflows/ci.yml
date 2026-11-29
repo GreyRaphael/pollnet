@@ -66,6 +66,18 @@ jobs:
         shell: bash
         run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
 
+      - name: Run Demo Smoke Tests
+        shell: bash
+        run: |
+          if [ -d "build/${{ matrix.build_type }}" ]; then
+            BIN_DIR="build/${{ matrix.build_type }}"
+          else
+            BIN_DIR="build"
+          fi
+          "$BIN_DIR/framer_demo"
+          "$BIN_DIR/hft_strategy_demo"
+          "$BIN_DIR/gateway_proxy_demo"
+
       - name: Benchmark Smoke Run
         if: matrix.name == 'Linux GCC Release'
         shell: bash

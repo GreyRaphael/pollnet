@@ -53,7 +53,7 @@ static_assert(std::has_unique_object_representations_v<WireOrder>);
 static_assert(std::has_unique_object_representations_v<WireExec>);
 
 // 1. 模拟上游交易所撮合服务端
-using ExchangeServer = pollnet::TcpServer<pollnet::EmptyUserData, 4096, 8, 65536>;
+using ExchangeServer = pollnet::TcpServer<pollnet::EmptyUserData, 4096, 2, 4096>;
 
 struct MockExchangeHandler {
     int orders_filled = 0;
@@ -75,13 +75,13 @@ struct ProxySlotData {
     uint16_t slot_id = 0;
 };
 
-constexpr size_t kMaxStrategies = 16;
+constexpr size_t kMaxStrategies = 4;
 constexpr uint32_t kMaxOrderQty = 1000;
 
 using DownstreamServer =
-    pollnet::BasicTcpServer<pollnet::EventLoopBackend, ProxySlotData, 4096, kMaxStrategies, 65536>;
+    pollnet::BasicTcpServer<pollnet::EventLoopBackend, ProxySlotData, 2048, kMaxStrategies, 8192>;
 using UpstreamClient =
-    pollnet::BasicTcpClient<pollnet::BusyPollBackend, pollnet::EmptyUserData, 4096, 65536>;
+    pollnet::BasicTcpClient<pollnet::BusyPollBackend, pollnet::EmptyUserData, 4096, 8192>;
 
 struct GatewayState {
     DownstreamServer downstream;
@@ -151,7 +151,7 @@ struct UpstreamHandler {
 };
 
 // 3. 下游策略客户端
-using StrategyClient = pollnet::TcpClient<pollnet::EmptyUserData, 4096, 16384>;
+using StrategyClient = pollnet::TcpClient<pollnet::EmptyUserData, 4096, 4096>;
 
 struct StrategyHandler {
     bool connected = false;

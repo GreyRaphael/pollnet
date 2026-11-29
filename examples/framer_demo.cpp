@@ -152,7 +152,7 @@ bool demo_length_prefixed() {
     };
 
     // 第 4 模板参数传入 65536：开启 64KiB 静态环形发送缓冲（写满时无损入队，并在 poll 中自动续发）
-    using BufferedServer = pollnet::TcpServer<pollnet::EmptyUserData, 4096, 16, 65536>;
+    using BufferedServer = pollnet::TcpServer<pollnet::EmptyUserData, 4096, 4, 65536>;
     using BufferedClient = pollnet::TcpClient<pollnet::EmptyUserData, 4096, 65536>;
 
     BufferedServer server;

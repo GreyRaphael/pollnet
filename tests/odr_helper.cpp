@@ -1,4 +1,6 @@
 #include <cstdint>
+#include <memory>
+#include <new>
 #include <span>
 
 #include "pollnet/backend.h"
@@ -32,9 +34,14 @@ bool odr_helper_smoke() {
     pollnet::TcpClient<> client;
     pollnet::TcpServer<pollnet::EmptyUserData, 4096, 4> server;
     pollnet::EventLoopTcpServer<pollnet::EmptyUserData, 4096, 4, 1024> ev_server;
-    pollnet::BasicTcpServer<pollnet::BusyPollBackend> bs1;
-    pollnet::BasicTcpServer<pollnet::EventLoopBackend> bs2;
-    pollnet::BasicTcpServer<pollnet::MemoryBackend> bs_mem;
+    // 默认 MaxConns=64 的 BasicTcpServer 体积约 275KB~805KB，改用 nothrow 动态分配以兼容 Windows 默认 1MiB 栈
+    std::unique_ptr<pollnet::BasicTcpServer<pollnet::BusyPollBackend>> bs1(
+        new (std::nothrow) pollnet::BasicTcpServer<pollnet::BusyPollBackend>());
+    std::unique_ptr<pollnet::BasicTcpServer<pollnet::EventLoopBackend>> bs2(
+        new (std::nothrow) pollnet::BasicTcpServer<pollnet::EventLoopBackend>());
+    std::unique_ptr<pollnet::BasicTcpServer<pollnet::MemoryBackend>> bs_mem(
+        new (std::nothrow) pollnet::BasicTcpServer<pollnet::MemoryBackend>());
+    if (!bs1 || !bs2 || !bs_mem) return false;
     pollnet::BasicTcpClient<pollnet::BusyPollBackend> bc1;
     pollnet::BasicTcpClient<pollnet::MemoryBackend> bc_mem;
     pollnet::MemoryConnection<> mem_conn;
@@ -46,7 +53,7 @@ bool odr_helper_smoke() {
     OdrHandler h;
     OdrFramingHandler fh;
     auto framed = pollnet::makeFixedFrameHandler<OdrTick>(fh);
-    auto pg = pollnet::makePollGroup(pollnet::SteadyClock{}, pollnet::bindChannel(bs1, framed),
+    auto pg = pollnet::makePollGroup(pollnet::SteadyClock{}, pollnet::bindChannel(*bs1, framed),
                                      pollnet::bindChannel(bc1, h));
     (void)pg.pollOnce();
     (void)tsc.nowNs();
@@ -55,9 +62,9 @@ bool odr_helper_smoke() {
     client.poll(h);
     server.poll(framed);
     ev_server.poll(h, 0);
-    bs1.poll(framed);
-    bs2.pollWait(h, 0);
-    bs_mem.poll(framed);
+    bs1->poll(framed);
+    bs2->pollWait(h, 0);
+    bs_mem->poll(framed);
     bc1.poll(h);
     bc_mem.poll(h);
     mem_conn.open();
