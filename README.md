@@ -14,6 +14,23 @@
 - **现代 C++20 编译期零开销抽象**：基于 `concepts` 约束静态多态、`<ranges>`/`<span>` 零拷贝视图、`if constexpr` 按需派发可选回调、编译期 `std::apply` 折叠展开通道步进。
 - **零堆分配与确定性行为**：连接池、接收缓冲、可选发送缓冲与状态机均静态预分配，满足低延迟交易核心线程不抖动、不动态分配内存的严苛要求。
 
+## 完整文档（由浅入深）
+
+为方便团队成员（含对高频交易背景尚不熟悉的新入职同学）快速上手并在真实业务中正确选型，[docs/](docs/README.md) 目录按由浅入深整理了 8 个专题章节：
+
+- **[文档总览与角色学习路线](docs/README.md)**（新入职 30 分钟上手指南 / 网关服务路线 / 高频策略路线 / 功能速查表）
+- **基础入门**：
+  - [第 1 章：快速上手与核心设计理念](docs/01-getting-started.md) — 环境接入、5 分钟 **Echo Server + Client 联调示例**、零堆分配与 `Concepts` 原理
+  - [第 2 章：TCP 编程基础与生产实践](docs/02-tcp-basics.md) — `UserData` 状态挂载、`Options` 调优、`sendParts` / `SendBufSize` 背压与 **Server/Client 时序协同及重连**
+  - [第 3 章：UDP、组播与内核批量收发](docs/03-udp-and-multicast.md) — 单播/Connected UDP、组播加入、结构体直发、`sendmmsg`/`recvmmsg` 与 `SO_TIMESTAMPNS`
+- **架构进阶**：
+  - [第 4 章：协议拆帧器与零拷贝解析](docs/04-framing-protocols.md) — 粘包/半包处理、三大拆帧器与 **Client 发包 ↔ Server 拆帧对称配对实战**
+  - [第 5 章：执行后端对比与一行切换架构](docs/05-backends-and-architecture.md) — Busy-Poll vs `epoll`/`WSAPoll` 对比、`BasicTcpServer/Client<Backend>` 与 **同进程 Server+Client 报单风控网关**
+- **高频交易实战、回放与设计哲学**：
+  - [第 6 章：HFT 高频交易金融场景实战指南](docs/06-hft-financial-guide.md) — 零基础科普 Tick-to-Trade 交易链路、尾延迟成因、A/B 冗余行情仲裁、全链路打点、单核多通道与报单心跳风控
+  - [第 7 章：纯内存确定性回放、回测与单元测试](docs/07-memory-replay-and-testing.md) — 历史字节流注入、`EAGAIN` 模拟、虚拟时钟超时及 **MemoryBackend 全双工 Server+Client 完整单测**
+  - [第 8 章：pollnet 核心设计思想与架构权衡](docs/08-design-philosophy.md) — 配 Mermaid 架构图与状态机，深入讲解调用方轮询、零堆内存布局、静态多态、背压不变量、无状态拆帧器设计与选型边界
+
 ## 功能模块与适用业务场景
 
 | 模块 / 组件 | 核心能力 | 典型适用业务场景 |
@@ -159,6 +176,7 @@ target_link_libraries(your_app PRIVATE pollnet::pollnet)
 
 ```text
 .
+├── docs/                          # 分章节使用文档（入门 / 协议 / 后端 / HFT 金融场景 / 内存回放）
 ├── include/pollnet/
 │   ├── core.h                     # 后端无关核心：Endpoint、IoSlice、Options、Concepts、3 种拆帧器
 │   ├── socket.h                   # Linux + Windows 忙轮询后端（TCP + 统一 UdpSocket + SO_TIMESTAMPNS）
