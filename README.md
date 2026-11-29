@@ -16,9 +16,10 @@
 
 ## 完整文档（由浅入深）
 
-为方便团队成员（含对高频交易背景尚不熟悉的新入职同学）快速上手并在真实业务中正确选型，[docs/](docs/README.md) 目录按由浅入深整理了 8 个专题章节：
+为方便团队成员（含对高频交易背景尚不熟悉的新入职同学）快速上手并在真实业务中正确选型，[docs/](docs/README.md) 目录整理了速查手册与 8 个专题章节：
 
-- **[文档总览与角色学习路线](docs/README.md)**（新入职 30 分钟上手指南 / 网关服务路线 / 高频策略路线 / 功能速查表）
+- **★ [00 · 新人场景速查手册（11 大场景复制即用 Cookbook）](docs/00-quickstart-cookbook.md)** — **入职必看**：不用先啃原理，直接按业务需求复制模板并对应 `examples/*.cpp` 开箱即用！
+- **[文档总览与角色学习路线](docs/README.md)**（新入职速查路线 / 网关服务路线 / 高频策略路线 / 功能速查表）
 - **基础入门**：
   - [第 1 章：快速上手与核心设计理念](docs/01-getting-started.md) — 环境接入、5 分钟 **Echo Server + Client 联调示例**、零堆分配与 `Concepts` 原理
   - [第 2 章：TCP 编程基础与生产实践](docs/02-tcp-basics.md) — `UserData` 状态挂载、`Options` 调优、`sendParts` / `SendBufSize` 背压与 **Server/Client 时序协同及重连**
@@ -30,6 +31,7 @@
   - [第 6 章：HFT 高频交易金融场景实战指南](docs/06-hft-financial-guide.md) — 零基础科普 Tick-to-Trade 交易链路、尾延迟成因、A/B 冗余行情仲裁、全链路打点、单核多通道与报单心跳风控
   - [第 7 章：纯内存确定性回放、回测与单元测试](docs/07-memory-replay-and-testing.md) — 历史字节流注入、`EAGAIN` 模拟、虚拟时钟超时及 **MemoryBackend 全双工 Server+Client 完整单测**
   - [第 8 章：pollnet 核心设计思想与架构权衡](docs/08-design-philosophy.md) — 配 Mermaid 架构图与状态机，深入讲解调用方轮询、零堆内存布局、静态多态、背压不变量、无状态拆帧器设计与选型边界
+  - [第 9 章：网络与通信组件技术选型指南](docs/09-tech-selection-guide.md) — 横向对比 **ZeroMQ、改进版 `tcpshm`（TCP+SHM）、`pollnet`、`libhv`/`libuv`/`Asio`/`Beast`** 各自适用场景、优缺点与分层混用架构
 
 ## 功能模块与适用业务场景
 
@@ -44,6 +46,17 @@
 | **`FeedArbiter` + `SO_TIMESTAMPNS`** (`hft.h` / `socket.h`) | 按序列号瞬间判重/检测跳号 + 取内核网卡/协议栈收包时间 | 交易所 A/B 双路冗余 UDP 组播行情实时择优仲裁、监测网络丢包与精准统计机内 `wire-to-order` 延迟 |
 | **`HeartbeatTracker`** (`hft.h`) | 零堆分配 Ping 发送节拍与断线超时计数 | 交易所报单 TCP 长连接、风控/清结算通道的心跳保活与静音断线自动识别 |
 | **`MemoryBackend` / `MemoryConnection`** (`memory.h`) | 零 Socket 进程内双向直连、历史流注入、部分写与虚拟时间 | 策略逻辑离线逐笔历史字节流回放、单元测试/CI 无网络模拟 `EAGAIN` 背压与亚秒级超时触发 |
+
+## 何时用 `pollnet`？（与其他通信组件对比速览）
+
+详细选型矩阵、优缺点分析与混合分层架构见 **[第 9 章：网络与通信组件技术选型指南](docs/09-tech-selection-guide.md)**：
+
+| 技术方案 | 核心优势与最适用场景 | 刻意取舍 / 不适合的场景 |
+| :--- | :--- | :--- |
+| **`ZeroMQ (libzmq)`** | **Python/Go/C++ 跨语言内部胶水**、PUB/SUB/ROUTER 多种拓扑开箱即用 | 走私有 ZMTP 协议，**不能直连交易所标准 TCP**；WS 属 Draft/ZWS 非通用 Web 服务；后台 I/O 线程 + HWM 队列不适合实盘报单热路径 |
+| **改进版 `tcpshm`** | **同机 SHM 亚微秒级（~0.34 μs）极限 IPC**；TCP 模式内置 Seq/Ack **断线自动重传不丢在途消息** | 私有双端协议无法直连第三方外部接口；纯忙轮询占核，不适合海量并发与公网 |
+| **当前改进版 `pollnet`** | **跨物理机标准 TCP/UDP/组播低延迟与零堆分配**（单连接 p50 5.9 μs / 64 连接 Epoll avg 7.3 μs）、**可与 `tcpshm` 单核共驱**、支持内存确定性回放 | 无 SHM 共享内存，无内置 HTTP/WebSocket/TLS（公网加密请前置网关或用通用库） |
+| **`libhv` / `libuv` / `Asio + Beast`** | **公网服务端、原生 HTTPS / `wss://` (TLS)、HTTP/2、C++20 协程 (`Asio`)、异步磁盘 (`libuv`)** 与高并发业务后台 | 包含通用事件调度/协程/堆分配与 TLS 开销，不适合微秒级无锁忙轮询交易核心 |
 
 ## 快速示例
 

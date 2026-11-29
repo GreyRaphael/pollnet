@@ -194,4 +194,5 @@ flowchart LR
 ## 延伸阅读
 
 - 想回到实操或查阅全部章节，返回 **[文档总览与学习路线](README.md)**。
+- 需要对比 `ZeroMQ`、`tcpshm`、`pollnet` 与 `libhv`/`libuv`/`Asio`/`Beast` 的工程选型边界：阅读 **[第 9 章：网络与通信组件技术选型指南](09-tech-selection-guide.md)**。
 - 动手验证上述所有设计思想在实盘与内存测试中的协同表现：查看 **[hft_strategy_demo.cpp](../examples/hft_strategy_demo.cpp)** 与 **[test_memory.cpp](../tests/test_memory.cpp)**。

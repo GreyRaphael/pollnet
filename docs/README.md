@@ -39,8 +39,11 @@ flowchart TB
 
 ## 二、分章节阅读导航
 
+> **刚入职只想快速查代码直接用？** 请直接先看 **[00 · 新人场景速查手册（11 大场景复制即用 Cookbook）](00-quickstart-cookbook.md)**，无需研究底层原理！
+
 | 章节 | 难度 | 核心内容 | 对应代码与示例 |
 | :--- | :--- | :--- | :--- |
+| **[00 · 新人场景速查手册（复制即用）](00-quickstart-cookbook.md)** | 速查 | **按“我要做什么”直接复制即用代码模板**，覆盖全部 11 种基础与高级场景 | 对应全仓库全部 `examples/*.cpp` |
 | **[第 1 章：快速上手与核心设计理念](01-getting-started.md)** | 入门 | 环境要求、两种集成方式、5 分钟跑通 **Echo Server + 配对 Client**、零堆分配与编译期 `Concepts` | [core.h](../include/pollnet/core.h), [README.md](../README.md) |
 | **[第 2 章：TCP 编程基础与生产实践](02-tcp-basics.md)** | 基础 | 模板参数、`UserData` 绑定、`Options` 调优、`sendParts`/`SendBufSize` 背压与 **Server/Client 时序协同及断线重连** | [tcp_server.cpp](../examples/tcp_server.cpp), [tcp_client.cpp](../examples/tcp_client.cpp) |
 | **[第 3 章：UDP、组播与内核批量收发](03-udp-and-multicast.md)** | 基础 | 单播与 Connected UDP、组播加入、结构体直发、Linux `sendmmsg`/`recvmmsg`、`SO_TIMESTAMPNS` 收包打点 | [udp_server.cpp](../examples/udp_server.cpp), [udp_client.cpp](../examples/udp_client.cpp), [udp_multicast.cpp](../examples/udp_multicast.cpp) |
@@ -49,13 +52,15 @@ flowchart TB
 | **[第 6 章：HFT 高频交易金融场景实战指南](06-hft-financial-guide.md)** | 高级 | **零基础普及金融交易链路（Tick-to-Trade）**：A/B 冗余行情仲裁、全链路打点归因、单核多通道、报单保活 | [hft_strategy_demo.cpp](../examples/hft_strategy_demo.cpp), [hft.h](../include/pollnet/hft.h) |
 | **[第 7 章：纯内存确定性回放、回测与单元测试](07-memory-replay-and-testing.md)** | 高级 | 历史流注入、`EAGAIN` 模拟、虚拟时钟超时、**`MemoryBackend` 全双工 Server+Client 完整单测模板** | [test_memory.cpp](../tests/test_memory.cpp), [memory.h](../include/pollnet/memory.h) |
 | **[第 8 章：pollnet 核心设计思想与架构权衡](08-design-philosophy.md)** | 架构 | 配多张 **Mermaid 架构图与状态机** 深度剖析调用方轮询、零堆内存布局、静态多态、背压不变量、**无状态拆帧器设计** 与选型取舍 | [backend.h](../include/pollnet/backend.h), [core.h](../include/pollnet/core.h) |
+| **[第 9 章：网络与通信组件技术选型指南](09-tech-selection-guide.md)** | 选型 | **横向深度对比 ZeroMQ、改进版 `tcpshm`、`pollnet`、`libhv`/`libuv`/`Asio`/`Beast`** 适用边界、踩坑与分层架构 | 30 秒选型决策树 & 分层架构图 |
 
 ---
 
 ## 三、按角色推荐学习路线
 
-### 路线 A：刚入职的工程/开发新人（30 分钟快速上手）
-1. 先看 [第 1 章：快速上手与核心设计理念](01-getting-started.md)，跑通成对的 Echo Server & Client，再顺手看一眼 [第 8 章](08-design-philosophy.md) 的架构图建立全局心智模型。
+### 路线 A：刚入职的工程/开发新人（10 分钟直接写业务 / 30 分钟建立系统认知）
+0. **最快上手（推荐首看）**：打开 **[新人场景速查手册](00-quickstart-cookbook.md)**，按表格定位你负责的模块场景，直接复制模板并对照跑通对应 `examples/` 程序。
+1. 想进一步理解原理时，看 [第 1 章：快速上手与核心设计理念](01-getting-started.md) 与 [第 8 章：设计思想](08-design-philosophy.md) 建立全局心智模型。
 2. 精读 [第 2 章：TCP 编程基础与生产实践](02-tcp-basics.md)（重点看 2.6 节双端时序协同）和 [第 4 章：协议拆帧器与零拷贝解析](04-framing-protocols.md)（重点看 4.5 节双端对称发包与拆帧）。
 3. 想要理解我们团队所在的低延迟金融领域业务，接着读 [第 6 章：HFT 高频交易金融场景实战指南](06-hft-financial-guide.md) 的前半部分“交易系统全景科普”。
 
@@ -85,3 +90,4 @@ flowchart TB
 | 给长连接做零分配心跳保活和断线判定 | `HeartbeatTracker` | `pollnet/hft.h` | [第 6 章](06-hft-financial-guide.md) |
 | 不启真实 Socket，喂入历史二进制流做策略单测与回放 | `MemoryConnection` / `BasicTcpServer<MemoryBackend>` | `pollnet/memory.h` | [第 7 章](07-memory-replay-and-testing.md) |
 | 了解为什么这样设计（图解状态机、零堆布局与选型边界） | 设计思想总览与取舍表 | — | [第 8 章](08-design-philosophy.md) |
+| 判断该项目该选 `pollnet`、`tcpshm`、`zmq` 还是 `libhv`/`Asio` | 4 类通信组件横向选型与分层搭配 | — | [第 9 章](09-tech-selection-guide.md) |

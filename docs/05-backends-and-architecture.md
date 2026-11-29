@@ -257,7 +257,8 @@ class OrderGatewayProxy {
 };
 ```
 
-> **提示**：同样这套 `OrderGatewayProxy` 类，如果把模板参数化 `<typename DownBackend, typename UpBackend>` 并在测试里双双填入 `pollnet::MemoryBackend`，就能在单元测试进程里完成 **“虚拟策略客户端 → 网关代理 → 虚拟交易所服务端”** 三方全链路无网卡确定性联调！
+> **完整可运行示例**：见 **[examples/gateway_proxy_demo.cpp](../examples/gateway_proxy_demo.cpp)**（直接执行 `./build/gateway_proxy_demo` 即可跑通“两路策略客户端 → 同进程风控网关代理 → 模拟交易所”本地回环全流程）。
+> 如果把该代理模板参数化为 `<typename DownBackend, typename UpBackend>` 并在测试里双双填入 `pollnet::MemoryBackend`，还能进一步在纯内存里完成零网卡确定性联调！
 
 ---
 

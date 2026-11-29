@@ -79,12 +79,14 @@ jobs:
           g++ $FLAGS examples/tcp_server.cpp -o /tmp/standalone_tcp_server
           g++ $FLAGS examples/framer_demo.cpp -o /tmp/standalone_framer_demo
           g++ $FLAGS examples/hft_strategy_demo.cpp -o /tmp/standalone_hft_strategy_demo
+          g++ $FLAGS examples/gateway_proxy_demo.cpp -o /tmp/standalone_gateway_proxy_demo
           g++ $FLAGS tests/test_tcp.cpp tests/odr_helper.cpp -o /tmp/standalone_test_tcp
           g++ $FLAGS tests/test_udp.cpp -o /tmp/standalone_test_udp
           g++ $FLAGS tests/test_framer.cpp -o /tmp/standalone_test_framer
           g++ $FLAGS tests/test_hft.cpp -o /tmp/standalone_test_hft
           g++ $FLAGS tests/test_memory.cpp -o /tmp/standalone_test_memory
           /tmp/standalone_hft_strategy_demo
+          /tmp/standalone_gateway_proxy_demo
           /tmp/standalone_test_tcp
           /tmp/standalone_test_udp
           /tmp/standalone_test_framer
